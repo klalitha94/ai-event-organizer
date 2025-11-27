@@ -64,7 +64,7 @@ export default function MyEventsPage() {
                 Create your first event and start managing attendees
               </p>
               <Button asChild className="gap-2">
-                <Link href="/create-event">
+                <Link href="/explore">
                   <Plus className="w-4 h-4" />
                   Create Your First Event
                 </Link>

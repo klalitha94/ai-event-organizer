@@ -25,83 +25,79 @@ export const createEvent = mutation({
     themeColor: v.optional(v.string()),
     hasPro: v.optional(v.boolean()),
   },
-  handler: async (ctx, args) => {
-    try {
-      const user = await ctx.runQuery(internal.users.getCurrentUser);
-
-      // SERVER-SIDE CHECK: Verify event limit for Free users
-      if (!hasPro && user.freeEventsCreated >= 1) {
-        throw new Error(
-          "Free event limit reached. Please upgrade to Pro to create more events."
-        );
-      }
-
-      // SERVER-SIDE CHECK: Verify custom color usage
-      const defaultColor = "#1e3a8a";
-      if (!hasPro && args.themeColor && args.themeColor !== defaultColor) {
-        throw new Error(
-          "Custom theme colors are a Pro feature. Please upgrade to Pro."
-        );
-      }
-
-      // Force default color for Free users
-      const themeColor = hasPro ? args.themeColor : defaultColor;
-
-      // Generate slug from title
-      const slug = args.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "");
-
-      // Create event
-      const eventId = await ctx.db.insert("events", {
-        ...args,
-        themeColor, // Use validated color
-        slug: `${slug}-${Date.now()}`,
-        organizerId: user._id,
-        organizerName: user.name,
-        registrationCount: 0,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      });
-
-      // Update user's free event count
-      await ctx.db.patch(user._id, {
-        freeEventsCreated: user.freeEventsCreated + 1,
-      });
-
-      return eventId;
-    } catch (error) {
-      throw new Error(`Failed to create event: ${error.message}`);
-    }
-  },
-});
-
-// Get event by slug
-export const getEventBySlug = query({
-  args: { slug: v.string() },
-  handler: async (ctx, args) => {
-    const event = await ctx.db
-      .query("events")
-      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
-      .unique();
-
-    return event;
-  },
-});
-
-// Get events by organizer
-export const getMyEvents = query({
-  handler: async (ctx) => {
+  // Replace the handler in your createEvent mutation with this:
+handler: async (ctx, args) => {
+  try {
     const user = await ctx.runQuery(internal.users.getCurrentUser);
 
+    // ensure hasPro is read from args (avoid ReferenceError)
+    const hasPro = !!args.hasPro;
+
+    // safe default for user's free events
+    const freeEventsCreated = user && typeof user.freeEventsCreated === "number"
+      ? user.freeEventsCreated
+      : 0;
+
+    // SERVER-SIDE CHECK: Verify event limit for Free users
+    if (!hasPro && freeEventsCreated >= 1) {
+      throw new Error(
+        "Free event limit reached. Please upgrade to Pro to create more events."
+      );
+    }
+
+    // SERVER-SIDE CHECK: Verify custom color usage
+    const defaultColor = "#1e3a8a";
+    if (!hasPro && args.themeColor && args.themeColor !== defaultColor) {
+      throw new Error(
+        "Custom theme colors are a Pro feature. Please upgrade to Pro."
+      );
+    }
+
+    const themeColor = hasPro ? args.themeColor : defaultColor;
+
+    // Generate slug
+    const slug = args.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "");
+
+    // REMOVE hasPro from the inserted object so it matches the table validator
+    const { hasPro: _hp, ...safeArgs } = args;
+
+    const eventId = await ctx.db.insert("events", {
+      ...safeArgs,           // safe fields only
+      themeColor,
+      slug: `${slug}-${Date.now()}`,
+      organizerId: user?._id ?? null,
+      organizerName: user?.name ?? null,
+      registrationCount: 0,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+
+    // Update user's free event count (only if user exists)
+    if (user) {
+      await ctx.db.patch(user._id, {
+        freeEventsCreated: freeEventsCreated + 1,
+      });
+    }
+
+    return eventId;
+  } catch (error) {
+    throw new Error(`Failed to create event: ${error.message}`);
+  }
+},
+});
+// Get events by category (used for explore page)
+export const getEventsByCategory = query({
+  args: { category: v.string() },
+  handler: async (ctx, args) => {
     const events = await ctx.db
       .query("events")
-      .withIndex("by_organizer", (q) => q.eq("organizerId", user._id))
-      .order("desc")
+      .withIndex("by_category", (q) => q.eq("category", args.category))
       .collect();
 
-    return events;
+    return events; // list of events in that category
   },
 });
 
